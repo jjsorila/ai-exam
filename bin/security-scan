@@ -1,0 +1,42 @@
+#!/bin/sh
+# Scan a materialized snapshot. Only normalized findings go to stdout.
+set -eu
+engine=${REVIEW_ENGINE:-podman}
+case "$engine" in docker|podman) ;; *) exit 2;; esac
+[ "$#" = 1 ] || { echo 'usage: sh bin/security-scan SNAPSHOT' >&2; exit 2; }
+repo=$(cd "$1" && pwd)
+base=$(cd "$(dirname "$0")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/semgrep.json" "$scratch/gitleaks.json" "$scratch/trivy.json"; rmdir "$scratch"' EXIT
+hostpath() {
+    case "$(uname -s)" in MSYS*|MINGW*) cygpath -am "$1";; *) printf '%s\n' "$1";; esac
+}
+export MSYS_NO_PATHCONV=1
+src="$(hostpath "$repo"):/src:ro"
+rules="$(hostpath "$base/rules"):/rules:ro"
+if [ "$engine" = podman ]; then src="$src,Z"; rules="$rules,Z"; fi
+scan() {
+    "$engine" run --rm --pull=never --network=none -v "$src" "$@"
+}
+# Scanner stderr may contain source snippets. Emit only the failed stage name.
+stage() {
+    name=$1
+    shift
+    if ! scan "$@" >"$scratch/$name.json" 2>/dev/null; then
+        echo "$name scan incomplete" >&2
+        exit 2
+    fi
+}
+stage semgrep -v "$rules" "${EXAM_SEMGREP_IMAGE:?}" semgrep scan --config /rules --metrics=off --disable-version-check --strict --json /src
+# Gitleaks may omit an empty report. Its dedicated findings exit code distinguishes that case.
+rc=0
+scan -v "$(hostpath "$base/infra/gitleaks.toml"):/etc/exam-gitleaks.toml:ro" -v "$(hostpath "$scratch"):/out" \
+    "$EXAM_GITLEAKS_IMAGE" dir --config /etc/exam-gitleaks.toml --no-banner --redact=100 \
+    --exit-code=10 --report-format=json --report-path=/out/gitleaks.json /src >/dev/null 2>&1 || rc=$?
+case "$rc" in
+    0) [ -s "$scratch/gitleaks.json" ] || printf '[]' >"$scratch/gitleaks.json";;
+    10) [ -s "$scratch/gitleaks.json" ] || exit 2;;
+    *) echo 'gitleaks scan incomplete' >&2; exit 2;;
+esac
+stage trivy -v ai-exam-trivy:/cache "${EXAM_TRIVY_IMAGE:?}" fs --cache-dir /cache --scanners vuln,misconfig --list-all-pkgs --offline-scan --skip-db-update --skip-java-db-update --skip-check-update --format json /src
+"$engine" run --rm --pull=never --network=none -v "$src" -v "$(hostpath "$scratch"):/reports:ro" -v "$(hostpath "$base/review"):/tools:ro" "${EXAM_PYTHON_IMAGE:?}" python -B /tools/security.py /reports

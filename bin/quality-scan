@@ -1,0 +1,32 @@
+#!/bin/sh
+set -eu
+engine=${REVIEW_ENGINE:-podman}
+case "$engine" in docker|podman) ;; *) exit 2;; esac
+[ "$#" = 2 ] || { echo 'usage: sh bin/quality-scan SNAPSHOT PROJECT_KEY' >&2; exit 2; }
+repo=$(cd "$1" && pwd)
+project=$2
+cd "$(dirname "$0")/.."
+base=$(pwd)
+scratch=$(mktemp -d)
+trap 'rm -f "$scratch/task.txt"; rmdir "$scratch"' EXIT
+chmod 777 "$scratch"
+hostpath() {
+    case "$(uname -s)" in MSYS*|MINGW*) cygpath -am "$1";; *) printf '%s\n' "$1";; esac
+}
+export MSYS_NO_PATHCONV=1
+owner=$("$engine" compose -p ai-exam -f infra/compose.yaml ps -q postgres)
+[ -n "$owner" ] || { echo 'Service namespace unavailable' >&2; exit 2; }
+src="$(hostpath "$repo"):/src:ro"
+if [ "$engine" = podman ]; then src="$src,Z"; fi
+"$engine" run --rm --pull=never --network "container:$owner" -e SONAR_TOKEN \
+    -e SONAR_HOST_URL=http://127.0.0.1:9000 -v "$src" -v "$(hostpath "$scratch"):/meta" \
+    "${EXAM_SONAR_SCANNER_IMAGE:?}" -Dsonar.projectBaseDir=/src \
+    "-Dsonar.projectKey=$project" -Dsonar.sources=. -Dsonar.working.directory=/tmp/analysis \
+    -Dsonar.scanner.metadataFilePath=/meta/task.txt >/dev/null 2>&1 || {
+        echo 'SonarScanner upload failed' >&2; exit 2;
+    }
+task=$(sed -n 's/^ceTaskId=//p' "$scratch/task.txt" | tr -d '\r')
+[ -n "$task" ] || { echo 'Missing Sonar task ID' >&2; exit 2; }
+"$engine" run --rm --pull=never --network "container:$owner" -e SONAR_TOKEN \
+    -v "$(hostpath "$base/review"):/tools:ro" "${EXAM_PYTHON_IMAGE:?}" \
+    python -B /tools/quality.py "$project" "$task"

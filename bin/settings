@@ -1,0 +1,19 @@
+# Source after setting base to the exam checkout.
+export REVIEW_ENGINE=${REVIEW_ENGINE:-podman}
+export EXAM_MODEL=${EXAM_MODEL:-qwen2.5:3b}
+export EXAM_SEMGREP_IMAGE=${EXAM_SEMGREP_IMAGE:-docker.io/semgrep/semgrep:1.135.0}
+export EXAM_GITLEAKS_IMAGE=${EXAM_GITLEAKS_IMAGE:-docker.io/zricethezav/gitleaks:v8.28.0}
+export EXAM_TRIVY_IMAGE=${EXAM_TRIVY_IMAGE:-docker.io/aquasec/trivy:0.69.3}
+export EXAM_PYTHON_IMAGE=${EXAM_PYTHON_IMAGE:-docker.io/library/python:3.12-alpine}
+case "$(uname -sm)" in
+    "Darwin arm64") scanner_default=localhost/exam-sonar-scanner:8.5.0 ;;
+    *) scanner_default=docker.io/sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84 ;;
+esac
+export EXAM_SONAR_SCANNER_IMAGE=${EXAM_SONAR_SCANNER_IMAGE:-$scanner_default}
+if [ -z "${SONAR_TOKEN:-}" ] && [ -f "$base/.exam/sonar-token" ]; then
+    SONAR_TOKEN=$(cat "$base/.exam/sonar-token")
+    export SONAR_TOKEN
+fi
+hostpath() {
+    case "$(uname -s)" in MSYS*|MINGW*) cygpath -am "$1";; *) printf '%s\n' "$1";; esac
+}

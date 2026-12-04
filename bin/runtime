@@ -1,0 +1,55 @@
+#!/bin/sh
+set -eu
+engine=${1:-}
+action=${2:-}
+if [ "$engine" = test ]; then
+    cd "$(dirname "$0")/.."
+    base=$(pwd)
+    . "$base/bin/settings"
+    export MSYS_NO_PATHCONV=1
+    if [ -n "$action" ]; then set -- "$action"; else set -- discover -s tests; fi
+    exec "$REVIEW_ENGINE" run --rm --pull=never --network none \
+        -v "$(hostpath "$base"):/project:ro" localhost/ai-exam-tools:1 python -B -m unittest "$@" -v
+fi
+case "$engine" in docker|podman) ;; *) echo "usage: sh bin/runtime docker|podman up|check|down" >&2; exit 2;; esac
+cd "$(dirname "$0")/.."
+compose() {
+    if [ "$engine" = docker ]; then
+        docker compose -p ai-exam -f infra/compose.yaml -f infra/docker.yaml "$@"
+    else
+        podman compose -p ai-exam -f infra/compose.yaml "$@"
+    fi
+}
+if [ "$engine" = podman ] && [ "$action" != down ]; then
+    [ "$(podman info --format '{{.Host.Security.Rootless}}')" = true ] || {
+        echo 'Rootless Podman required' >&2; exit 2;
+    }
+fi
+case "$action" in
+    up) compose up -d ;;
+    down) compose down ;;
+    check|assets)
+        base=$(pwd)
+        . "$base/bin/settings"
+        export MSYS_NO_PATHCONV=1
+        for image in "$EXAM_SEMGREP_IMAGE" "$EXAM_GITLEAKS_IMAGE" "$EXAM_TRIVY_IMAGE" \
+                "$EXAM_SONAR_SCANNER_IMAGE" "$EXAM_PYTHON_IMAGE"; do
+            "$engine" image inspect "$image" >/dev/null || exit 2
+        done
+        [ -s rules/inventory.yml ] && [ -s infra/gitleaks.toml ] || exit 2
+        "$engine" run --rm --pull=never --network none -e EXAM_MODEL \
+            -v ai-exam-trivy:/cache:ro -v ai-exam_models:/models-root:ro \
+            -v "$(hostpath "$base/review/assets.py"):/assets.py:ro" "$EXAM_PYTHON_IMAGE" python -B /assets.py
+        if [ "$action" = assets ]; then exit 0; fi
+        curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:9000/api/system/status |
+            grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"' || { echo 'SonarQube is not ready' >&2; exit 2; }
+        version=$(curl --noproxy '*' -fsS --max-time 10 http://127.0.0.1:9000/api/server/version)
+        [ "$version" = 26.3.0.120487 ] || { echo 'Unexpected SonarQube version' >&2; exit 2; }
+        compose exec -T postgres pg_isready -U sonar -d sonar
+        compose exec -T ollama ollama show "${EXAM_MODEL:?Set EXAM_MODEL to a provisioned container model}" >/dev/null
+        publisher=postgres
+        if [ "$engine" = docker ]; then publisher=loopback; fi
+        curl --noproxy '*' -fsS --max-time 10 "http://$(compose port "$publisher" 11434)/api/tags" >/dev/null
+        echo 'Database, pinned SonarQube API and local model are available.' ;;
+    *) echo 'Expected up, check or down' >&2; exit 2 ;;
+esac

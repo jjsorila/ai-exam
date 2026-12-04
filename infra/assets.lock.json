@@ -1,0 +1,24 @@
+{
+  "images": {
+    "postgres:16": "postgres@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a",
+    "sonarqube:26.3.0.120487-community": "sonarqube@sha256:dee9e6ba92725b2ecaa533b61133c46098cfbf8ea2e5a3424ab7b4b8f7a1a821",
+    "ollama/ollama:0.12.6": "ollama/ollama@sha256:a61a8fd395dbb931cc8cb1b5da7a2510746575c87113fdc45b647ee59ef7f808",
+    "haproxy:3.2-alpine": "haproxy@sha256:6e68cf7542cc9e23f052ce6bf95af9d3373685fe1f766caa58a6620188f34099",
+    "semgrep/semgrep:1.135.0": "semgrep/semgrep@sha256:62aaded52737fc401299d994f29fcd3d4049bd90bbb77407eca2e29e51ab0d98",
+    "zricethezav/gitleaks:v8.28.0": "zricethezav/gitleaks@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854",
+    "aquasec/trivy:0.69.3": "aquasec/trivy@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c",
+    "python:3.12-alpine": "python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89",
+    "sonarsource/sonar-scanner-cli:latest": "sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84"
+  },
+  "model": {
+    "name": "qwen2.5:3b",
+    "manifest_sha256": "cd232a7a8d590449a99eb8fe29b614ef9bf3624d2d17faa496e1135ba4188be0"
+  },
+  "semgrep_rules_sha256": "19ff05f01b5ff5abce414652a8ae2e6c10c534431527416a449127b3d7a23dbd",
+  "trivy_db": {
+    "Version": 2,
+    "NextUpdate": "2026-12-04T19:06:34.901916753Z",
+    "UpdatedAt": "2026-12-03T19:06:34.901916873Z",
+    "DownloadedAt": "2026-12-03T23:26:33.129999547Z"
+  }
+}

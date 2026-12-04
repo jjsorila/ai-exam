@@ -1,0 +1,49 @@
+#!/bin/sh
+# Connected provisioning. Review commands never invoke this script.
+set -eu
+base=$(cd "$(dirname "$0")/.." && pwd)
+export REVIEW_ENGINE=${1:?docker or podman}
+. "$base/bin/settings"
+case "$REVIEW_ENGINE" in docker|podman) ;; *) exit 2;; esac
+export MSYS_NO_PATHCONV=1
+cd "$base"
+bootstrap=docker.io/library/python@sha256:c5ba3deef00c7758561a0f03c26f44f10589263d40e732b8748e0d1f38f6dd89
+"$REVIEW_ENGINE" pull "$bootstrap"
+pull_locked() {
+    reference=$1
+    pinned=$("$REVIEW_ENGINE" run --rm --pull=never --network none \
+        -v "$(hostpath "$base/infra/assets.lock.json"):/lock:ro" "$bootstrap" python -c '
+import json,sys
+ref=sys.argv[1]
+key=ref.removeprefix("docker.io/").removeprefix("library/")
+digest=json.load(open("/lock"))["images"].get(key)
+print(ref.rsplit(":",1)[0]+"@"+digest.split("@")[1] if digest else ref)
+' "$reference")
+    "$REVIEW_ENGINE" pull "$pinned"
+    if [ "$reference" != "$pinned" ]; then "$REVIEW_ENGINE" tag "$pinned" "$reference"; fi
+}
+for image in "$EXAM_SEMGREP_IMAGE" "$EXAM_GITLEAKS_IMAGE" "$EXAM_TRIVY_IMAGE" "$EXAM_PYTHON_IMAGE" \
+        docker.io/library/postgres:16 \
+        docker.io/library/sonarqube:26.3.0.120487-community "${EXAM_OLLAMA_IMAGE:-docker.io/ollama/ollama:0.12.6}"; do
+    pull_locked "$image"
+done
+case "$EXAM_SONAR_SCANNER_IMAGE" in
+    localhost/exam-sonar-scanner:8.5.0)
+        "$REVIEW_ENGINE" build -t "$EXAM_SONAR_SCANNER_IMAGE" -f infra/Scanner.Containerfile infra;;
+    *) "$REVIEW_ENGINE" pull "$EXAM_SONAR_SCANNER_IMAGE";;
+esac
+"$REVIEW_ENGINE" build -t localhost/ai-exam-tools:1 -f infra/tools.Containerfile infra
+if [ "$REVIEW_ENGINE" = docker ]; then pull_locked docker.io/library/haproxy:3.2-alpine; fi
+"$REVIEW_ENGINE" run --rm -v ai-exam-trivy:/cache "$EXAM_TRIVY_IMAGE" fs --cache-dir /cache --download-db-only
+"$REVIEW_ENGINE" run --rm -v ai-exam-trivy:/cache "$EXAM_TRIVY_IMAGE" fs --cache-dir /cache --download-java-db-only
+# Use a temporary connected model server, sharing only the model volume.
+name=ai-exam-model-seed-$$
+"$REVIEW_ENGINE" run --rm -d --name "$name" -v ai-exam_models:/root/.ollama \
+    "${EXAM_OLLAMA_IMAGE:-docker.io/ollama/ollama:0.12.6}" >/dev/null
+trap '"$REVIEW_ENGINE" stop "$name" >/dev/null' EXIT
+for delay in 1 2 3 4 5; do
+    "$REVIEW_ENGINE" exec "$name" ollama list >/dev/null 2>&1 && break
+    sleep "$delay"
+done
+"$REVIEW_ENGINE" exec "$name" ollama show "$EXAM_MODEL" >/dev/null 2>&1 || \
+    "$REVIEW_ENGINE" exec "$name" ollama pull "$EXAM_MODEL"

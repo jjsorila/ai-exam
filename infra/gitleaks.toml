@@ -1,0 +1,8 @@
+title = "Inventory lab secret checks"
+[extend]
+useDefault = true
+
+[[rules]]
+id = "inventory-dummy-token"
+description = "Synthetic inventory lab token"
+regex = '''EXAM_DUMMY_[A-Z]{12}'''

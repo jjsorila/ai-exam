@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: docker.io/library/postgres:16
+    pull_policy: never
+    environment:
+      POSTGRES_DB: sonar
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${EXAM_DB_PASSWORD:?Set EXAM_DB_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [lab]
+    ports:
+      - "127.0.0.1:${EXAM_PG_PORT:-5432}:5432"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:${EXAM_OLLAMA_PORT:-11434}:11434"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "sonar", "-d", "sonar"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+  sonarqube:
+    image: docker.io/library/sonarqube:26.3.0.120487-community
+    pull_policy: never
+    network_mode: service:postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${EXAM_DB_PASSWORD:?Set EXAM_DB_PASSWORD}
+      SONAR_TELEMETRY_ENABLE: "false"
+    volumes:
+      - sonardata:/opt/sonarqube/data
+      - sonarext:/opt/sonarqube/extensions
+      - sonarlogs:/opt/sonarqube/logs
+  ollama:
+    image: ${EXAM_OLLAMA_IMAGE:-docker.io/ollama/ollama:0.12.6}
+    pull_policy: never
+    network_mode: service:postgres
+    environment:
+      OLLAMA_HOST: "0.0.0.0:11434"
+      OLLAMA_NO_CLOUD: "1"
+    volumes: [models:/root/.ollama]
+networks:
+  lab: {internal: true}
+volumes:
+  pgdata: {}
+  models: {}
+  sonardata: {}
+  sonarext: {}
+  sonarlogs: {}

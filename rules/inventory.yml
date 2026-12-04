@@ -1,0 +1,6 @@
+rules:
+  - id: inventory-parameterize-query
+    languages: [python]
+    severity: ERROR
+    message: Bind SQL parameters separately from the query text.
+    pattern: $CUR.execute(f"...")
