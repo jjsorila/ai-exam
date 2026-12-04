@@ -1,5 +1,7 @@
 # Offline exam review
 
+[MacBook Pro M5 setup and container checklist for Antigrav](MAC-SETUP.md)
+
 [Windows verification results and example submission reports](docs/evidence/windows-docker/README.md)
 
 PostgreSQL, Ollama and SonarQube run in containers with persistent volumes. They share a network namespace so SonarQube reaches the database on 127.0.0.1:5432. The model API listens on port 11434 within that namespace.
