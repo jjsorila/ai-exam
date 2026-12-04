@@ -114,5 +114,13 @@ def action(command):
     save(report, state)
 
 
+def main(command):
+    try:
+        return action(command)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, shutil.Error):
+        print(f"Review incomplete during {command}.", file=sys.stderr)
+        return 2
+
+
 if __name__ == "__main__":
-    sys.exit(action(sys.argv[1]))
+    sys.exit(main(sys.argv[1]))
