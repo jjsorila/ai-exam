@@ -46,6 +46,8 @@ for pass in 0 1 2 3; do
     if [ "$decision" != repair ]; then
         code=0
         worker finish "$decision" || code=$?
+        case "$code" in 0|1) ;; *) exit 2;; esac
+        grep -Eq "^[[:space:]]*\"exit_code\": $code,?$" "$scratch/report.json" || exit 2
         [ ! -d "$scratch/pending" ] || cp -R "$scratch/pending" "$out/$id.candidate"
         cp "$scratch/report.json" "$out/$id.json"
         echo "Report: $out/$id.json"
