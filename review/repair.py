@@ -77,25 +77,29 @@ def windows(root, findings):
 
 
 def propose(slots, retry):
-    instruction = ("Repair the listed Python source lines. Return only JSON {edits:[{slot:0,lines:[...]}]}. "
-                   "slot is the zero-based index. Preserve indentation and names. Supply complete replacement "
-                   "lines, not diffs. Empty lines array deletes that line. Use __import__('os').getenv "
-                   "for a redacted assignment. When suggested_lines solves the finding, copy that array "
-                   "exactly into the edit. Fix all listed slots. " )
-    edit = {"type": "object", "required": ["slot", "lines"], "properties": {
-        "slot": {"type": "integer", "enum": list(range(len(slots)))},
-        "lines": {"type": "array", "items": {"type": "string"}}}}
-    schema = {"type": "object", "required": ["edits"], "properties": {
-        "edits": {"type": "array", "items": edit, "minItems": 1}}}
-    visible = [{**{k: v for k, v in slot.items() if k != "_digest"}, "slot": i}
-               for i, slot in enumerate(slots)]
+    # Give each source window its own schema field. Numeric slots were easy to mix up
+    # when a small local model repaired several findings in the same file.
+    names = [f"{s['path']}:{s['line']}" for s in slots]
+    properties = {name: {"type": "array", "items": {"type": "string"}, "maxItems": 15}
+                  for name in names}
+    schema = {"type": "object", "additionalProperties": False,
+              "properties": properties, "required": names}
+    visible = {name: {k: v for k, v in slot.items() if k in ("text", "hints", "suggested_lines")}
+               for name, slot in zip(names, slots)}
+    instruction = ("Return a JSON object keyed by the exact file:line names below. "
+                   "For each key return complete replacement Python lines for that line only, preserving indentation. "
+                   "Copy suggested_lines when they solve that finding. An empty array removes that line. "
+                   "Keep application behavior and variable names.\n")
     payload = {"model": os.environ["EXAM_MODEL"], "stream": False, "format": schema,
-               "options": {"temperature": 0, "num_predict": 1200},
-               "prompt": instruction + json.dumps({"slots": visible, "previous_errors": retry})}
+               "options": {"temperature": 0, "num_predict": 900},
+               "prompt": instruction + json.dumps({"windows": visible, "previous_errors": retry})}
     request = Request("http://127.0.0.1:11434/api/generate", json.dumps(payload).encode(),
                       {"Content-Type": "application/json"})
     with urlopen(request, timeout=300) as response:
-        return json.loads(json.load(response)["response"])
+        replacements = json.loads(json.load(response)["response"])
+    if not isinstance(replacements, dict) or set(replacements) != set(names):
+        raise ValueError("invalid slot")
+    return {"edits": [{"slot": i, "lines": replacements[name]} for i, name in enumerate(names)]}
 
 
 def apply(root, slots, patch):

@@ -36,9 +36,9 @@ class RepairTests(unittest.TestCase):
             self.assertNotIn("dummy-sensitive", body["prompt"])
             self.assertIn("[REDACTED]", body["prompt"])
             self.assertIn("AssertionError: 1 != 2", body["prompt"])
-            return io.BytesIO(b'{"response":"{\\"edits\\":[]}"}')
+            return io.BytesIO(json.dumps({"response": json.dumps({"app.py:1": ["KEY = None"]})}).encode())
         with patch("review.repair.os.environ", {"EXAM_MODEL": "fixture"}), patch("review.repair.urlopen", send):
-            self.assertEqual(propose(slots, ["AssertionError: 1 != 2"]), {"edits": []})
+            self.assertEqual(propose(slots, ["AssertionError: 1 != 2"]), {"edits": [{"slot": 0, "lines": ["KEY = None"]}]})
 
     def test_excludes_test_file_and_escape(self):
         finding = dict(line=1, rule="fixture", hint="", tool="sonar")
