@@ -1,0 +1,156 @@
+{
+  "title": "Cadet Manual Review",
+  "revision": "fa47016d1b6336f50886a112e3008905d69f5ef4",
+  "attempts": 3,
+  "scans": [
+    {
+      "analysis_id": "57e451f2-af11-4a03-b2f2-794eede1468f",
+      "gate": "OK",
+      "findings": [
+        {
+          "tool": "semgrep",
+          "rule": "rules.inventory-parameterize-query",
+          "path": "app.py",
+          "line": 2,
+          "hint": "Use bound parameters for the query."
+        },
+        {
+          "tool": "gitleaks",
+          "rule": "inventory-dummy-token",
+          "path": "app.py",
+          "line": 9,
+          "hint": "Load the credential from local configuration.",
+          "end_line": 9
+        },
+        {
+          "rule": "python:S1481",
+          "path": "app.py",
+          "line": 6,
+          "tool": "sonar",
+          "hint": "Delete this unused local assignment."
+        }
+      ]
+    },
+    {
+      "analysis_id": "065e88ef-3c03-4218-b799-0cca5a2e35db",
+      "gate": "OK",
+      "findings": [
+        {
+          "tool": "semgrep",
+          "rule": "rules.inventory-parameterize-query",
+          "path": "app.py",
+          "line": 2,
+          "hint": "Use bound parameters for the query."
+        },
+        {
+          "tool": "gitleaks",
+          "rule": "inventory-dummy-token",
+          "path": "app.py",
+          "line": 9,
+          "hint": "Load the credential from local configuration.",
+          "end_line": 9
+        },
+        {
+          "rule": "python:S1481",
+          "path": "app.py",
+          "line": 6,
+          "tool": "sonar",
+          "hint": "Delete this unused local assignment."
+        }
+      ]
+    },
+    {
+      "analysis_id": "433e9299-6b16-44cf-b3f1-d1301acf1e5b",
+      "gate": "OK",
+      "findings": [
+        {
+          "tool": "semgrep",
+          "rule": "rules.inventory-parameterize-query",
+          "path": "app.py",
+          "line": 2,
+          "hint": "Use bound parameters for the query."
+        },
+        {
+          "tool": "gitleaks",
+          "rule": "inventory-dummy-token",
+          "path": "app.py",
+          "line": 9,
+          "hint": "Load the credential from local configuration.",
+          "end_line": 9
+        },
+        {
+          "rule": "python:S1481",
+          "path": "app.py",
+          "line": 6,
+          "tool": "sonar",
+          "hint": "Delete this unused local assignment."
+        }
+      ]
+    },
+    {
+      "analysis_id": "65de4859-48e7-4952-aeca-95fdc928674b",
+      "gate": "OK",
+      "findings": [
+        {
+          "tool": "semgrep",
+          "rule": "rules.inventory-parameterize-query",
+          "path": "app.py",
+          "line": 2,
+          "hint": "Use bound parameters for the query."
+        },
+        {
+          "tool": "gitleaks",
+          "rule": "inventory-dummy-token",
+          "path": "app.py",
+          "line": 9,
+          "hint": "Load the credential from local configuration.",
+          "end_line": 9
+        },
+        {
+          "rule": "python:S1481",
+          "path": "app.py",
+          "line": 6,
+          "tool": "sonar",
+          "hint": "Remove the assignment by returning an empty lines array []."
+        }
+      ]
+    }
+  ],
+  "retry_context": [
+    "Patch validation failed: expected valid replacements for listed slots.",
+    "AssertionError: 1 != 2",
+    "AssertionError: 1 != 2"
+  ],
+  "validation": [
+    "Malformed patch discarded",
+    "Candidate discarded after failed unit tests",
+    "Candidate discarded after failed unit tests"
+  ],
+  "findings": [
+    {
+      "tool": "semgrep",
+      "rule": "rules.inventory-parameterize-query",
+      "path": "app.py",
+      "line": 2,
+      "hint": "Use bound parameters for the query."
+    },
+    {
+      "tool": "gitleaks",
+      "rule": "inventory-dummy-token",
+      "path": "app.py",
+      "line": 9,
+      "hint": "Load the credential from local configuration.",
+      "end_line": 9
+    },
+    {
+      "rule": "python:S1481",
+      "path": "app.py",
+      "line": 6,
+      "tool": "sonar",
+      "hint": "Remove the assignment by returning an empty lines array []."
+    }
+  ],
+  "quality_gate": "OK",
+  "failed_gate_conditions": [],
+  "exit_code": 1
+}

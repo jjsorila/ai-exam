@@ -1,0 +1,48 @@
+{
+  "title": "Clean Lab Submission Report",
+  "revision": "483a4266d9132e94d094b2d1409bf77bf88f6ca5",
+  "attempts": 1,
+  "scans": [
+    {
+      "analysis_id": "d2bd79e5-101b-47a8-b28c-bc1fa1908925",
+      "gate": "OK",
+      "findings": [
+        {
+          "tool": "semgrep",
+          "rule": "rules.inventory-parameterize-query",
+          "path": "app.py",
+          "line": 2,
+          "hint": "Use bound parameters for the query."
+        },
+        {
+          "tool": "gitleaks",
+          "rule": "inventory-dummy-token",
+          "path": "app.py",
+          "line": 9,
+          "hint": "Load the credential from local configuration.",
+          "end_line": 9
+        },
+        {
+          "rule": "python:S1481",
+          "path": "app.py",
+          "line": 6,
+          "tool": "sonar",
+          "hint": "Remove the assignment by returning an empty lines array []."
+        }
+      ]
+    },
+    {
+      "analysis_id": "fb23b94c-f5ac-4897-9126-d6dbfaead229",
+      "gate": "OK",
+      "findings": []
+    }
+  ],
+  "retry_context": [],
+  "validation": [
+    "Unit tests passed"
+  ],
+  "findings": [],
+  "quality_gate": "OK",
+  "failed_gate_conditions": [],
+  "exit_code": 0
+}

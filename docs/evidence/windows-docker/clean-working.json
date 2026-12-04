@@ -1,0 +1,18 @@
+{
+  "title": "Clean Lab Submission Report",
+  "revision": "7b17255aa2371d078d856b1b09fa98b684a4d1ef",
+  "attempts": 0,
+  "scans": [
+    {
+      "analysis_id": "96391e73-cda0-41ab-bc4b-98fdab929366",
+      "gate": "OK",
+      "findings": []
+    }
+  ],
+  "retry_context": [],
+  "validation": [],
+  "findings": [],
+  "quality_gate": "OK",
+  "failed_gate_conditions": [],
+  "exit_code": 0
+}
