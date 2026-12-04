@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+base=$(cd "$(dirname "$0")/.." && pwd)
+target=${1:?Supply the target Git repository}
+existing=$(git -C "$target" config --get core.hooksPath || true)
+if [ "$existing" = "$base/hooks" ]; then
+    git -C "$target" config exam.checkout "$base"
+    exit 0
+fi
+[ -z "$existing" ] || { echo 'Existing hooksPath requires manual integration' >&2; exit 2; }
+directory=$(git -C "$target" rev-parse --path-format=absolute --git-path hooks)
+mkdir -p "$directory"
+hook="$directory/post-commit"
+if [ -e "$hook" ] || [ -L "$hook" ]; then
+    cmp -s "$base/hooks/post-commit" "$hook" || { echo 'Existing post-commit hook requires manual integration' >&2; exit 2; }
+else
+    cp "$base/hooks/post-commit" "$hook"
+fi
+chmod +x "$hook"
+git -C "$target" config exam.checkout "$base"

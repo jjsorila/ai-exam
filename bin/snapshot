@@ -1,0 +1,44 @@
+#!/bin/sh
+# Write a fresh snapshot of tracked and nonignored files into an empty directory.
+set -eu
+[ "$#" = 3 ] || { echo 'usage: sh bin/snapshot REPO commit|staged|working DEST' >&2; exit 2; }
+repo=$(cd "$1" && pwd)
+mode=$2
+dest=$(cd "$3" && pwd)
+cd "$repo"
+repo=$(git rev-parse --show-toplevel)
+cd "$repo"
+repo=$(pwd -P)
+dest=$(cd "$dest" && pwd -P)
+case "$dest/" in "$repo/"*) echo 'Snapshot must be outside the repository' >&2; exit 2;; esac
+[ -z "$(ls -A "$dest")" ] || { echo 'Snapshot destination must be empty' >&2; exit 2; }
+meta=$(mktemp)
+trap 'rm -f "$meta"' EXIT
+case "$mode" in
+    commit)
+        git archive --output="$meta" "${EXAM_REVISION:-HEAD}"
+        tar -xf "$meta" -C "$dest" ;;
+    staged)
+        git checkout-index --all --prefix="$dest/" ;;
+    working)
+        # Git Bash and macOS both provide Bash for NUL-delimited filenames.
+        git ls-files -co --exclude-standard -z >"$meta"
+        bash -eu -c '
+            while IFS= read -r -d "" path; do
+                if [ -L "$path" ]; then echo "Symbolic links require manual review" >&2; exit 1; fi
+                [ -f "$path" ] || continue
+                parent=$(dirname "$path")
+                physical=$(cd "$parent" && pwd -P)
+                expected=$(pwd -P)
+                if [ "$parent" != . ]; then expected="$expected/$parent"; fi
+                [ "$physical" = "$expected" ] || { echo "Linked source directory requires manual review" >&2; exit 1; }
+                mkdir -p "$1/$(dirname "$path")"
+                cp -p "./$path" "$1/$path"
+            done
+        ' sh "$dest" <"$meta" ;;
+    *) echo 'Expected commit, staged or working' >&2; exit 2 ;;
+esac
+if [ -n "$(find "$dest" -type l -print -quit)" ]; then
+    echo 'Symbolic links require manual review' >&2
+    exit 1
+fi

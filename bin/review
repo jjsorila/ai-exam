@@ -1,0 +1,72 @@
+#!/bin/sh
+set -eu
+umask 077
+base=$(cd "$(dirname "$0")/.." && pwd)
+. "$base/bin/settings"
+[ "$#" = 4 ] && [ "$1" = --repo ] && [ "$3" = --source ] || { echo 'usage: sh bin/review --repo PATH --source commit|staged|working' >&2; exit 2; }
+repo=$(cd "$2" && git rev-parse --show-toplevel)
+source_mode=$4
+engine=$REVIEW_ENGINE
+case "$engine" in docker|podman) ;; *) exit 2;; esac
+: "${SONAR_TOKEN:?Configure the local SonarQube token}"
+gitdir=$(git -C "$repo" rev-parse --absolute-git-dir)
+out="$gitdir/exam-reviews"
+mkdir -p "$out"
+lock="$out/active"
+mkdir "$lock" || { echo 'Review already active' >&2; exit 2; }
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"; rmdir "$lock"' EXIT
+mkdir "$scratch/snapshot"
+sh "$base/bin/runtime" "$engine" assets || exit 2
+EXAM_REVISION=$(git -C "$repo" rev-parse --verify HEAD 2>/dev/null || echo unborn)
+export EXAM_REVISION
+sh "$base/bin/snapshot" "$repo" "$source_mode" "$scratch/snapshot" || exit 2
+export MSYS_NO_PATHCONV=1
+id="exam-$(date +%s)-$(basename "$scratch" | tr -cd 'a-zA-Z0-9')"
+cd "$base"
+owner=$("$engine" compose -p ai-exam -f infra/compose.yaml ps -q postgres)
+[ -n "$owner" ] || { echo 'Start the exam services first' >&2; exit 2; }
+worker() {
+    cmd=$1; shift
+    net=none
+    if [ "$cmd" = repair ]; then net="container:$owner"; fi
+    if [ "$cmd" = finish ]; then
+        set -- -v "$(hostpath "$repo"):/destination" "$EXAM_PYTHON_IMAGE" python -B /tools/workflow.py "$cmd" "$@"
+    else
+        set -- "$EXAM_PYTHON_IMAGE" python -B /tools/workflow.py "$cmd" "$@"
+    fi
+    "$engine" run --rm --pull=never --network "$net" -e EXAM_MODEL -e EXAM_REVISION \
+        -v "$(hostpath "$base/review"):/tools:ro" -v "$(hostpath "$scratch"):/run-data" "$@"
+}
+worker init || exit 2
+for pass in 0 1 2 3; do
+    sh bin/security-scan "$scratch/snapshot" >"$scratch/security.json" || exit 2
+    sh bin/quality-scan "$scratch/snapshot" "$id" >"$scratch/quality.json" || exit 2
+    decision=$(worker assess) || exit 2
+    if [ "$decision" != repair ]; then
+        code=0
+        worker finish "$decision" || code=$?
+        [ ! -d "$scratch/pending" ] || cp -R "$scratch/pending" "$out/$id.candidate"
+        cp "$scratch/report.json" "$out/$id.json"
+        echo "Report: $out/$id.json"
+        exit "$code"
+    fi
+    code=0
+    worker repair || code=$?
+    case "$code" in 0) ;; 1) [ ! -d "$scratch/candidate" ] && continue; exit 2;; *) exit 2;; esac
+    test_rc=0
+    "$engine" run --rm --pull=never --network=none --pids-limit=128 --memory=512m \
+        --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp \
+        -e EXAM_TEST_ARGV \
+        -v "$(hostpath "$scratch/candidate"):/src:ro" \
+        -v "$(hostpath "$base/review/test_runner.py"):/runner.py:ro" \
+        "$EXAM_PYTHON_IMAGE" python -I -B /runner.py \
+        >"$scratch/test-output" 2>&1 || test_rc=$?
+    case "$test_rc" in 125|126|127) echo 'Test container could not execute' >&2; exit 2;; esac
+    if [ "$test_rc" = 0 ] && ! grep -q '^Ran 0 tests' "$scratch/test-output"; then
+        worker accept || exit 2
+    else
+        worker reject || exit 2
+    fi
+done
+exit 2

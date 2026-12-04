@@ -1,0 +1,86 @@
+#!/bin/sh
+set -eu
+base=$(cd "$(dirname "$0")/.." && pwd)
+export REVIEW_ENGINE=${1:?engine}
+. "$base/bin/settings"
+mode=${2:?clean|heal|breaker|isolation}
+if [ "$mode" = isolation ]; then
+    sh "$base/bin/runtime" "$REVIEW_ENGINE" check
+    cd "$base"
+    owner=$("$REVIEW_ENGINE" compose -p ai-exam -f infra/compose.yaml ps -q postgres)
+    export MSYS_NO_PATHCONV=1
+    probe=$(mktemp -d)
+    trap 'rmdir "$probe"' EXIT
+    mount="$(hostpath "$probe"):/repo:ro"
+    if [ "$REVIEW_ENGINE" = podman ]; then mount="$mount,Z"; fi
+    "$REVIEW_ENGINE" run --rm --pull=never --network none -v "$mount" "$EXAM_PYTHON_IMAGE" python -c '
+import errno
+try: open("/repo/write-probe", "x").close()
+except OSError as error: assert error.errno==errno.EROFS
+else: raise SystemExit("repository mount is writable")
+'
+    "$REVIEW_ENGINE" run --rm --pull=never --network "container:$owner" "$EXAM_PYTHON_IMAGE" python -c '
+import socket
+for port in (5432,9000,11434):
+    socket.create_connection(("127.0.0.1",port),5).close()
+try: socket.create_connection(("1.1.1.1",443),3)
+except OSError: pass
+else: raise SystemExit("egress available")
+'
+    exit
+fi
+case "$mode" in clean|heal|breaker) ;; *) exit 2;; esac
+mkdir -p "$base/.exam/runs"
+lab=$(mktemp -d "$base/.exam/runs/$mode.XXXXXXXX")
+git -C "$lab" init -q
+cp "$base"/fixtures/inventory/*.py "$lab/"
+if [ "$mode" = clean ]; then
+    sed -e '/^    unused_label =/d' -e 's/execute(f"/execute("/' -e 's/{1}/1/' "$lab/app.py" >"$lab/clean"
+    mv "$lab/clean" "$lab/app.py"
+else
+    suffix=ABCDEFGHIJKL
+    sed "s/^LAB_TOKEN = .*/LAB_TOKEN = \"EXAM_DUMMY_$suffix\"/" "$lab/app.py" >"$lab/seed"
+    mv "$lab/seed" "$lab/app.py"
+fi
+if [ "$mode" = breaker ]; then
+    printf '\nclass ForcedFailure(unittest.TestCase):\n    def test_forced(self):\n        self.assertEqual(1, 2)\n' >>"$lab/test_app.py"
+fi
+git -C "$lab" add .
+rc=0
+if [ "$mode" = heal ]; then
+    sh "$base/bin/install-hook" "$lab"
+    git -C "$lab" -c user.name=Exam -c user.email=exam@localhost commit -qm fixture
+else
+    git -C "$lab" -c user.name=Exam -c user.email=exam@localhost commit -qm fixture
+    if [ "$mode" = clean ]; then
+        printf '\n# staged clean change\n' >>"$lab/app.py"
+        git -C "$lab" add app.py
+        sh "$base/bin/review" --repo "$lab" --source staged
+        printf '\n# working clean change\n' >>"$lab/app.py"
+        sh "$base/bin/review" --repo "$lab" --source working
+    else
+        sh "$base/bin/review" --repo "$lab" --source staged || rc=$?
+    fi
+fi
+export MSYS_NO_PATHCONV=1
+for report in "$lab"/.git/exam-reviews/*.json; do
+[ -f "$report" ] || { echo "Incomplete review; no report in $lab" >&2; exit 2; }
+"$REVIEW_ENGINE" run --rm --pull=never --network none -v "$(hostpath "$report"):/report:ro" \
+    "$EXAM_PYTHON_IMAGE" python -c '
+import json,sys
+r=json.load(open("/report")); mode=sys.argv[1]; code=int(sys.argv[2])
+assert code==r["exit_code"]==(1 if mode=="breaker" else 0)
+assert {"clean":r["attempts"]==0,"heal":0<r["attempts"]<=3,"breaker":r["attempts"]==3}[mode]
+if mode!="clean":
+    baseline=r["scans"][0]["findings"]
+    assert sorted(f["tool"] for f in baseline)==["gitleaks","semgrep","sonar"], baseline
+    if mode=="breaker":
+        assert r["title"]=="Cadet Manual Review"
+        for f in r["findings"]:
+            assert f["path"]=="app.py" and f["line"] in (2,6,9) and f["rule"] and f["hint"]
+if mode!="breaker": assert r["title"]=="Clean Lab Submission Report" and not r["findings"]
+if mode=="heal": assert "Unit tests passed" in r["validation"]
+assert "EXAM_DUMMY_"+"ABCDEFGHIJKL" not in str(r)
+print(mode,"passed")
+' "$mode" "$rc"
+done

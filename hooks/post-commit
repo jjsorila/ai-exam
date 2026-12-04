@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+base=$(git config --local --get exam.checkout)
+sh "$base/bin/review" --repo "$(git rev-parse --show-toplevel)" --source commit
