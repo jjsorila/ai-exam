@@ -1,5 +1,11 @@
 # Source after setting base to the exam checkout.
-export REVIEW_ENGINE=${REVIEW_ENGINE:-podman}
+if [ -z "${REVIEW_ENGINE:-}" ]; then
+    case "$(uname -s)" in
+        MSYS*|MINGW*) REVIEW_ENGINE=docker ;;
+        *) REVIEW_ENGINE=podman ;;
+    esac
+fi
+export REVIEW_ENGINE
 export EXAM_MODEL=${EXAM_MODEL:-qwen2.5:3b}
 export EXAM_SEMGREP_IMAGE=${EXAM_SEMGREP_IMAGE:-docker.io/semgrep/semgrep:1.135.0}
 export EXAM_GITLEAKS_IMAGE=${EXAM_GITLEAKS_IMAGE:-docker.io/zricethezav/gitleaks:v8.28.0}

@@ -1,0 +1,14 @@
+#!/bin/sh
+# Run the same tests against the prepared stack on either workstation.
+set -eu
+cd "$(dirname "$0")/.."
+base=$(pwd)
+. "$base/bin/settings"
+case "$REVIEW_ENGINE" in docker|podman) ;; *) echo 'Expected REVIEW_ENGINE=docker or podman' >&2; exit 2;; esac
+echo "Testing on $(uname -sm) with $REVIEW_ENGINE"
+sh bin/runtime test
+for scenario in isolation clean heal breaker; do
+    echo "Running $scenario"
+    sh bin/acceptance "$REVIEW_ENGINE" "$scenario"
+done
+echo "All checks passed with $REVIEW_ENGINE."

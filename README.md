@@ -6,12 +6,12 @@ PostgreSQL, Ollama and SonarQube run in containers with persistent volumes. They
 
 ## Prepare the workstation
 
-Use Git Bash on Windows or Terminal on macOS. Select the engine and model in the shell used to run Git and the review scripts.
+Set the runtime for the preparation commands in the shell where you will run them. The default model on both machines is `qwen2.5:3b`.
 
-```sh
-export REVIEW_ENGINE=docker    # use podman on macOS
-export EXAM_MODEL=qwen2.5:3b
-```
+| Workstation | Shell | Preparation setting |
+|---|---|---|
+| Windows laptop | Git Bash | `export REVIEW_ENGINE=docker` |
+| MacBook Pro M5 | Terminal | `export REVIEW_ENGINE=podman` |
 
 On the Mac, start a rootless Podman machine and configure a Compose provider. Allocate sufficient VM memory for SonarQube, its Java scanner, PostgreSQL and the model together. Before disconnecting the workstation, cache the engine images, Trivy databases and model with the command below. The preparation script creates a temporary connected Ollama container to seed the same named volume used in the offline runtime. On Apple silicon it builds the native scanner from the pinned official scanner distribution and an ARM64 Java runtime.
 
@@ -44,6 +44,8 @@ The default project test command is `python -B -m unittest discover -v`. Overrid
 Each completed run prints its JSON report path under the target repository’s Git directory in `exam-reviews/`. Exit 0 means clean, 1 means cadet manual review, and an incomplete scan is an error. The report records the revision, each analysis ID and its findings, repair count, redacted retry diagnostics and final verdict. Local service data survives `sh bin/runtime "$REVIEW_ENGINE" down`.
 
 ## Reproduce the demo
+
+After preparing and starting the stack, run `sh bin/verify` in Git Bash on Windows or Terminal on the Mac. It runs the harness unit suite and all four scenarios, stopping at the first failure. It selects Docker in Windows Git Bash and Podman on macOS. An explicit `REVIEW_ENGINE` overrides this selection. For exam evidence, run this command on the disconnected Mac after its offline cold start.
 
 Run the following in the checkout. Each fixture lives in a fresh ignored directory under `.exam/runs/`. The breaker fixture intentionally fails the project unit suite to verify rollback. The acceptance command succeeds when it observes the expected inner verdict, including exit 1 for the breaker.
 
