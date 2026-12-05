@@ -49,6 +49,8 @@ Continue when the first command prints `true` and the second prints a version. I
 
 ## 3. Cache the ARM64 images, scanners and model
 
+This project runs its dependencies in containers. After cloning, use the preparation command below once while online. You can skip `npm install` and `pip install` on the Mac.
+
 ```sh
 export REVIEW_ENGINE=podman
 export EXAM_MODEL=qwen2.5:3b
@@ -119,11 +121,18 @@ sh bin/verify 2>&1 | tee .exam/mac-podman-verification.log
 
 The final success line is **`All checks passed with podman.`** The clean scenario skips model generation. The healing scenario tests the repair and rescans. In the breaker scenario, an inner review exit of 1 and a manual-review report are the expected outcomes; the verification command succeeds when it observes them.
 
-## 8. Collect the evidence and shut down
+## 8. Collect the evidence and leave the project running
 
 ```sh
 find .exam/runs -path '*/exam-reviews/*.json' -type f -print
-sh bin/runtime podman down
+podman compose -p ai-exam -f infra/compose.yaml ps
+sh bin/runtime podman check
 ```
 
-Keep the reports from this run together with `.exam/mac-podman-verification.log`. Shutdown preserves the model, databases and caches for the next session.
+Confirm that `postgres`, `sonarqube`, and `ollama` are running and the check prints **Database, pinned SonarQube API and local model are available.** Keep the reports and `.exam/mac-podman-verification.log`. You can reconnect to the internet now. Leave the Podman machine and services running.
+
+For usage after startup, see [USAGE.md](USAGE.md).
+
+## Prompt for agy
+
+> Read `MAC-SETUP.md` and follow steps 1–8 on this MacBook Pro M5 using Podman. The repository is already cloned. Run the commands and check the expected results. Handle step 6 for me. Reuse the local SonarQube token if it works. Otherwise, generate the User Token in my local SonarQube instance, save it to `.exam/sonar-token` with mode `600`, and verify authentication without printing the token. Pause only if you need me to sign in, choose a new admin password, or complete a browser action you cannot perform. Before the offline test, give me the commands to run locally in case disconnecting interrupts this session. After verification, leave the Podman machine and project services running. I will follow `USAGE.md` manually. Report the test results, the final service status, and anything that needs my attention.
