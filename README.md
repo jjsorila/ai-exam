@@ -6,6 +6,30 @@
 
 PostgreSQL, Ollama and SonarQube run in containers with persistent volumes. They share a network namespace so SonarQube reaches the database on 127.0.0.1:5432. The model API listens on port 11434 within that namespace.
 
+## Record a dashboard demo
+
+After setup, leave the exam services running. The optional dashboard needs Python 3.10 or newer on the host and uses only the standard library. Run these commands from the exam folder.
+
+**Mac Terminal with rootless Podman**
+
+```sh
+python3 dashboard/server.py
+```
+
+**Windows PowerShell with Docker Desktop and Git Bash**
+
+```powershell
+py -3 dashboard/server.py
+```
+
+1. Open [Patchwork](http://127.0.0.1:8765). Wait for **Ready**. The dashboard reads previous demo runs from this workstation. A fresh checkout displays labeled examples from the Windows evidence folder.
+2. Click **New review**, choose **Inventory demo** and **Self-healing**, then click **Run review**. Each demo uses a fresh copy of the fixture. The progress bar names the current CLI stage while the previous report stays visible.
+3. When the new report appears, expand each finding to show the remediation hint. Open **Scan history** to show the original issues, test outcome and rescan. Click **Export JSON** to save the evidence.
+4. Repeat with **Circuit breaker** to demonstrate three failed attempts and the expected manual review. **Clean scan** generates separate staged and working reports.
+5. Press Ctrl+C in the server terminal when finished recording. The containers keep running.
+
+To enable reviews of your own trusted repository, append `--repo "/absolute/path/to/repository"` to the launch command. Select it under **New review**, choose the working files, staged files or latest commit, and confirm permission to edit files. Inspect changes with Git before committing. See [USAGE.md](USAGE.md) for the manual workflow.
+
 ## Prepare the workstation
 
 Set the runtime for the preparation commands in the shell where you will run them. The default model on both machines is `qwen2.5:3b`.

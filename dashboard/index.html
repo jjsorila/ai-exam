@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Patchwork · Local code reviews</title>
+<meta name="description" content="Run local code reviews and inspect security findings, repairs and test results.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#detail">Skip to report</a>
+<header><div class="wrap bar">
+<strong class="brand"><i></i>Patchwork</strong>
+<span class="divider"></span><span class="section">Code reviews</span>
+<button id="health">Checking services</button>
+<button class="primary" id="start"><b>＋</b> New review</button>
+</div></header>
+<main class="wrap">
+<div id="feedback" role="status"></div>
+<aside>
+<div class="line"><h2>Review history</h2><span id="count"></span></div>
+<label class="search"><i></i><input type="search" id="search" placeholder="Search reviews" aria-label="Search reviews by name or revision"></label>
+<div id="history"></div>
+</aside>
+<article id="detail" tabindex="-1"></article>
+</main>
+<dialog id="dialog"><form id="form"><div class="line"><h2 id="dialogTitle">New review</h2><button type="button" id="close" aria-label="Close">×</button></div>
+<div id="options"></div><button class="primary" id="submit">Run review</button></form></dialog>
+</body></html>

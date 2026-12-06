@@ -38,9 +38,14 @@ worker() {
     "$engine" run --rm --pull=never --network "$net" -e EXAM_MODEL -e EXAM_REVISION \
         -v "$(hostpath "$base/review"):/tools:ro" -v "$(hostpath "$scratch"):/run-data" "$@"
 }
+progress() {
+    if [ "${EXAM_PROGRESS:-}" = 1 ]; then printf 'EXAM_STAGE %s\n' "$1"; fi
+}
 worker init || exit 2
 for pass in 0 1 2 3; do
+    progress "Scan $((pass + 1)) · Running Semgrep, Gitleaks and Trivy"
     sh bin/security-scan "$scratch/snapshot" >"$scratch/security.json" || exit 2
+    progress "Scan $((pass + 1)) · Waiting for SonarQube"
     sh bin/quality-scan "$scratch/snapshot" "$id" >"$scratch/quality.json" || exit 2
     decision=$(worker assess) || exit 2
     if [ "$decision" != repair ]; then
@@ -54,8 +59,10 @@ for pass in 0 1 2 3; do
         exit "$code"
     fi
     code=0
+    progress "Repair $((pass + 1)) of 3 · Generating patch with Ollama"
     worker repair || code=$?
     case "$code" in 0) ;; 1) [ ! -d "$scratch/candidate" ] && continue; exit 2;; *) exit 2;; esac
+    progress "Repair $((pass + 1)) of 3 · Running unit tests"
     test_rc=0
     "$engine" run --rm --pull=never --network=none --pids-limit=128 --memory=512m \
         --cap-drop=ALL --security-opt=no-new-privileges --read-only --tmpfs /tmp \
