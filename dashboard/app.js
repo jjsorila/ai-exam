@@ -5,7 +5,7 @@ const tools = {semgrep: 'Semgrep', sonar: 'SonarQube', gitleaks: 'Gitleaks', tri
 const date = new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit', second:'2-digit'})
 let state, selected, lastResult, tab = 'Findings'
 let pending = false
-const title = row => row.mode === 'repo' ? state.repo : names[row.mode] || 'Inventory'
+const title = row => row.mode === 'repo' ? state.repo : (names[row.mode] || 'Inventory') + (row.source ? ` (${row.source})` : '')
 const stamp = row => row.saved ? 'Saved example' : date.format(row.time * 1000)
 const badge = bad => `<span class="badge ${bad ? 'warn' : ''}">${bad ? 'Manual review' : 'Passed'}</span>`
 

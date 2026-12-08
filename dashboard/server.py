@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -20,6 +21,7 @@ if os.name == "nt":
             break
 
 HOST = "127.0.0.1:8765"
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 lock = threading.Lock()
 job = {"busy": False, "message": ""}
 health = "Checking"
@@ -38,6 +40,16 @@ def reports():
         files = [(examples / (name + ".json"), mode, True) for name, mode in
                  [("self-healing", "heal"), ("manual-review", "breaker"),
                   ("clean-working", "clean"), ("clean-staged", "clean")]]
+    clean_groups = {}
+    for p, mode, saved in files:
+        if not saved and mode == "clean":
+            clean_groups.setdefault(p.parents[2].name, []).append(p)
+    clean_sources = {}
+    for group in clean_groups.values():
+        ordered = sorted(group, key=lambda item: (item.stat().st_mtime, item.name))
+        for idx, item in enumerate(ordered):
+            if len(ordered) == 2:
+                clean_sources[item] = "Staged" if idx == 0 else "Working"
     result = []
     for p, mode, saved in files:
         try:
@@ -53,7 +65,10 @@ def reports():
             if not all(isinstance(s["findings"], list) and
                        all(isinstance(f, dict) for f in s["findings"]) for s in data["scans"]):
                 continue
-            result.append(dict(id=p.stem, mode=mode, saved=saved,
+            source = ("Staged" if p.stem == "clean-staged" else
+                      "Working" if p.stem == "clean-working" else
+                      clean_sources.get(p))
+            result.append(dict(id=p.stem, mode=mode, saved=saved, source=source,
                                time=0 if saved else p.stat().st_mtime, report=data))
         except (ValueError, OSError, TypeError, KeyError):
             continue
@@ -99,10 +114,11 @@ def run(mode):
                               stderr=subprocess.STDOUT, encoding="utf-8", errors="replace") as proc:
             # Git forwards post-commit output to stderr, including progress and report paths.
             for line in proc.stdout:
-                if line.startswith("EXAM_STAGE "):
-                    job["message"] = line[11:].strip()
-                elif line.startswith("Report: "):
-                    published.append(Path(line[8:].strip()).stem)
+                clean = ANSI.sub("", line).lstrip()
+                if clean.startswith("EXAM_STAGE "):
+                    job["message"] = clean[11:].strip()
+                elif clean.startswith("Report: "):
+                    published.append(Path(clean[8:].strip()).stem)
                 else:
                     print(line, end="", flush=True)
             code = proc.wait()
