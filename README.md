@@ -1,79 +1,116 @@
-# Offline exam review
+# Offline AI Code Review & Automated Remediation Harness
 
-[MacBook Pro M5 setup and container checklist for Antigrav](MAC-SETUP.md)
+An offline, containerized static-analysis and automated-remediation harness designed for air-gapped code review. The system integrates **Semgrep**, **Gitleaks**, **Trivy**, and **SonarQube** with a local **Ollama** inference service (`qwen2.5:3b`) and isolated **Python** test runners to detect security/quality findings, generate bounded patches, validate fixes against unit tests, and produce auditable JSON reports.
 
-[Windows verification results and example submission reports](docs/evidence/windows-docker/README.md)
+## Documentation Index
 
-PostgreSQL, Ollama and SonarQube run in containers with persistent volumes. They share a network namespace so SonarQube reaches the database on 127.0.0.1:5432. The model API listens on port 11434 within that namespace.
+- [macOS (Apple Silicon / Rootless Podman) Setup Guide](MAC-SETUP.md)
+- [Operator Usage Guide](USAGE.md)
+- [Windows (Docker Desktop) Verification Evidence](docs/evidence/windows-docker/README.md)
 
-## Record a dashboard demo
+## Architecture Overview
 
-After setup, leave the exam services running. The optional dashboard needs Python 3.10 or newer on the host and uses only the standard library. Run these commands from the exam folder.
+The runtime stack consists of three persistent containerized services sharing a single network namespace:
 
-**Mac Terminal with rootless Podman**
+| Service | Role | Port (Namespace / Host) | Persistence |
+| --- | --- | --- | --- |
+| `postgres` | SonarQube backing database & shared network namespace owner | `5432` | Named volume (`ai-exam_pgdata`) |
+| `sonarqube` | Static analysis dashboard & quality gate evaluation | `9000` | Named volumes (`ai-exam_sonardata`, `ai-exam_sonarlogs`, `ai-exam_sonarext`) |
+| `ollama` | Local LLM inference for candidate patch generation (`qwen2.5:3b`) | `11434` | Named volume (`ai-exam_models`) |
 
-```sh
-python3 dashboard/server.py
-```
+Short-lived scanner and test containers (`Semgrep`, `Gitleaks`, `Trivy`, `SonarScanner CLI`, and Python test workers) are launched per review and removed upon completion. Test execution runs in disposable containers with networking disabled and read-only source mounts.
 
-**Windows PowerShell with Docker Desktop and Git Bash**
+---
 
-```powershell
-py -3 dashboard/server.py
-```
+## Workstation Preparation
 
-1. Open [Patchwork](http://127.0.0.1:8765). Wait for **Ready**. The dashboard reads previous demo runs from this workstation. A fresh checkout displays labeled examples from the Windows evidence folder.
-2. Click **New review**, choose **Inventory demo** and **Self-healing**, then click **Run review**. Each demo uses a fresh copy of the fixture. The progress bar names the current CLI stage while the previous report stays visible.
-3. When the new report appears, expand each finding to show the remediation hint. Open **Scan history** to show the original issues, test outcome and rescan. Click **Export JSON** to save the evidence.
-4. Repeat with **Circuit breaker** to demonstrate three failed attempts and the expected manual review. **Clean scan** generates separate staged and working reports.
-5. Press Ctrl+C in the server terminal when finished recording. The containers keep running.
+Configure the container runtime for the target platform before running preparation commands. The default model across both supported platforms is `qwen2.5:3b`.
 
-To enable reviews of your own trusted repository, append `--repo "/absolute/path/to/repository"` to the launch command. Select it under **New review**, choose the working files, staged files or latest commit, and confirm permission to edit files. Inspect changes with Git before committing. See [USAGE.md](USAGE.md) for the manual workflow.
+| Platform | Shell | Environment Variable |
+| --- | --- | --- |
+| macOS (Apple Silicon) | Terminal | `export REVIEW_ENGINE=podman` |
+| Windows | Git Bash | `export REVIEW_ENGINE=docker` |
 
-## Prepare the workstation
+### 1. Cache Images, Scanners, and Model Assets (Online)
 
-Set the runtime for the preparation commands in the shell where you will run them. The default model on both machines is `qwen2.5:3b`.
-
-| Workstation | Shell | Preparation setting |
-|---|---|---|
-| Windows laptop | Git Bash | `export REVIEW_ENGINE=docker` |
-| MacBook Pro M5 | Terminal | `export REVIEW_ENGINE=podman` |
-
-On the Mac, start a rootless Podman machine and configure a Compose provider. Allocate sufficient VM memory for SonarQube, its Java scanner, PostgreSQL and the model together. Before disconnecting the workstation, cache the engine images, Trivy databases and model with the command below. The preparation script creates a temporary connected Ollama container to seed the same named volume used in the offline runtime. On Apple silicon it builds the native scanner from the pinned official scanner distribution and an ARM64 Java runtime.
+On macOS, ensure a rootless Podman machine and Compose provider are active with sufficient VM memory allocated for PostgreSQL, SonarQube, SonarScanner, and Ollama. While connected to the internet, cache all pinned images, Trivy vulnerability databases, and the local model:
 
 ```sh
 sh bin/prepare "$REVIEW_ENGINE"
 ```
 
-Set `EXAM_DB_PASSWORD` in untracked `infra/.env` before first startup and keep it when reusing the database volume. For Windows development only, `EXAM_PG_PORT` and `EXAM_OLLAMA_PORT` override the host publications if ports are occupied. The internal exam ports stay 5432 and 11434. SonarQube uses port 9000.
+On Apple Silicon, `bin/prepare` builds the native `arm64` SonarScanner image from the pinned official scanner distribution and an ARM64 Java runtime, and seeds the `ai-exam_models` volume using a temporary Ollama container.
+
+### 2. Configure Credentials and Start Services
+
+Before first startup, set `EXAM_DB_PASSWORD` in the untracked `infra/.env` file and retain it when reusing the PostgreSQL volume. (For Windows development only, `EXAM_PG_PORT` and `EXAM_OLLAMA_PORT` may be used to override host port bindings if conflicts exist; internal namespace ports remain `5432` and `11434`, and SonarQube listens on `9000`.)
 
 ```sh
 sh bin/runtime "$REVIEW_ENGINE" up
-# After the local SonarQube API reports status UP:
+# Once http://127.0.0.1:9000/api/system/status reports UP:
 sh bin/runtime "$REVIEW_ENGINE" check
 ```
 
-At http://127.0.0.1:9000, create a local SonarQube token with permission to create projects, execute analysis and read results. Supply it via `SONAR_TOKEN` or place it in the ignored file `.exam/sonar-token` in this checkout. A fresh disconnected workstation also needs local assets and credentials. For an offline archive on a matching Linux architecture, run `sh bin/bundle export ENGINE ARCH EMPTY_DIRECTORY` on the prepared machine, then `sh bin/bundle import ENGINE ARCH DIRECTORY` on a machine with empty project model and DB-cache volumes. Use `amd64` or `arm64` for ARCH. The bundle contains images and scanner/model assets. Keep local database credentials and the target Sonar token outside it.
+### 3. Provision SonarQube Authentication
 
-## Review a repository
+At `http://127.0.0.1:9000`, generate a local SonarQube User Token with permissions to create projects, execute analysis, and read results. Provide the token via the `SONAR_TOKEN` environment variable or store it in the ignored `.exam/sonar-token` file (mode `600`).
+
+### 4. Offline Bundle Transfer (Optional)
+
+To provision a disconnected workstation on a matching Linux architecture:
 
 ```sh
-sh bin/review --repo /path/to/inventory --source staged
-sh bin/review --repo /path/to/inventory --source working
-sh bin/install-hook /path/to/inventory
+# On the prepared machine:
+sh bin/bundle export ENGINE ARCH EMPTY_DIRECTORY
+
+# On the target machine with empty model and DB-cache volumes:
+sh bin/bundle import ENGINE ARCH DIRECTORY
 ```
 
-The hook reviews the committed revision after each local commit. Invoke `--source commit` for the same review manually. Repairs update matching working files and leave the index available for inspection. Git post-commit hooks run after a successful commit, so automation that requires a blocking status should invoke the review command directly.
+Specify `amd64` or `arm64` for `ARCH`. Bundles package container images, scanner assets, and model weights; keep database credentials and SonarQube tokens outside the bundle.
 
-The default project test command is `python -B -m unittest discover -v`. Override `EXAM_TEST_ARGV` with a JSON array of executable and arguments for a different offline suite; its dependencies must already be installed in `EXAM_PYTHON_IMAGE`. Model edits target Python application lines flagged by scanners. Non-editable findings, including dependency findings, go to manual review. Each candidate runs its tests in a disposable container with networking disabled and a read-only source mount. A clean gate skips inference.
+---
 
-Each completed run prints its JSON report path under the target repository’s Git directory in `exam-reviews/`. Exit 0 means clean, 1 means cadet manual review, and an incomplete scan is an error. The report records the revision, each analysis ID and its findings, repair count, redacted retry diagnostics and final verdict. Local service data survives `sh bin/runtime "$REVIEW_ENGINE" down`.
+## Repository Review Workflow
 
-## Reproduce the demo
+Run reviews against a target Git repository from the project root:
 
-After preparing and starting the stack, run `sh bin/verify` in Git Bash on Windows or Terminal on the Mac. It runs the harness unit suite and all four scenarios, stopping at the first failure. It selects Docker in Windows Git Bash and Podman on macOS. An explicit `REVIEW_ENGINE` overrides this selection. For exam evidence, run this command on the disconnected Mac after its offline cold start.
+```sh
+sh bin/review --repo /path/to/repository --source staged
+sh bin/review --repo /path/to/repository --source working
+sh bin/review --repo /path/to/repository --source commit
+```
 
-Run the following in the checkout. Each fixture lives in a fresh ignored directory under `.exam/runs/`. The breaker fixture intentionally fails the project unit suite to verify rollback. The acceptance command succeeds when it observes the expected inner verdict, including exit 1 for the breaker.
+To automatically trigger a review after each local commit, install the Git `post-commit` hook:
+
+```sh
+sh bin/install-hook /path/to/repository
+```
+
+### Execution & Exit Semantics
+
+- **Repair Scope & Validation:** Automated edits target Python application lines flagged by the scanners; non-editable findings (such as dependency vulnerabilities) are routed to manual review. Each candidate patch is validated in a network-disabled container with a read-only mount before being applied to matching working files. Clean scans skip model inference.
+- **Custom Test Suites:** By default, validation executes `python -B -m unittest discover -v`. Override `EXAM_TEST_ARGV` with a JSON array of executable and arguments to run an alternative offline suite (all dependencies must be pre-installed in `EXAM_PYTHON_IMAGE`).
+- **Reports & Exit Codes:** Each completed run writes a JSON report under the target repository's `.git/exam-reviews/` directory containing the revision, analysis IDs, findings, repair attempt count, redacted retry diagnostics, and final verdict:
+  - `0` — Clean / quality gate passed
+  - `1` — Manual review required (circuit breaker triggered or non-editable findings remain)
+  - `2` — Incomplete scan or runtime error
+- **Hook Behavior:** Because Git `post-commit` hooks execute after a commit completes, CI or pre-commit enforcement requiring a blocking status should invoke `bin/review` directly.
+- **Data Persistence:** Service volumes persist across `sh bin/runtime "$REVIEW_ENGINE" down`.
+
+---
+
+## Verification & Acceptance Testing
+
+With the stack prepared and running, execute the full verification suite:
+
+```sh
+sh bin/verify
+```
+
+`bin/verify` runs the offline unit test suite and all four acceptance scenarios, halting on the first failure. It defaults to `docker` in Windows Git Bash and `podman` on macOS unless `REVIEW_ENGINE` is explicitly set.
+
+Individual acceptance scenarios can also be executed directly (each provisions a disposable fixture under `.exam/runs/`):
 
 ```sh
 sh bin/acceptance "$REVIEW_ENGINE" clean
@@ -82,4 +119,38 @@ sh bin/acceptance "$REVIEW_ENGINE" breaker
 sh bin/acceptance "$REVIEW_ENGINE" isolation
 ```
 
-For exam evidence, disconnect Wi-Fi and Ethernet, cold-start the preloaded rootless Podman stack on the Mac and run all four commands there. Windows Docker provides a development rehearsal. Run all harness unit tests offline with `sh bin/runtime test`. On a development machine with Python, Git and Bash installed, `python -m unittest discover -s tests -v` runs the same suite.
+- `clean`: Verifies clean staged and working-tree scans skip model inference and exit `0`.
+- `heal`: Verifies end-to-end detection, Ollama patch generation, unit-test validation, and rescanning to exit `0`.
+- `breaker`: Injects an unfixable unit-test failure to verify bounded retries (3 attempts), rollback protection, and manual-review escalation (inner exit `1`).
+- `isolation`: Confirms read-only repository mounts, no external network egress from worker containers, and shared-namespace connectivity.
+
+To execute the unit test suite independently:
+
+```sh
+sh bin/runtime test
+# Or on a host with Python, Git, and Bash installed:
+python -m unittest discover -s tests -v
+```
+
+For formal offline submission evidence on macOS, disconnect Wi-Fi and Ethernet, cold-start the preloaded rootless Podman stack, and run `sh bin/verify`.
+
+---
+
+## Patchwork Web Dashboard
+
+An optional local web interface (`dashboard/server.py`, Python 3.10+ standard library only) is included for inspecting reports and triggering reviews interactively.
+
+**macOS (Rootless Podman):**
+```sh
+python3 dashboard/server.py
+```
+
+**Windows (Docker Desktop & Git Bash):**
+```powershell
+py -3 dashboard/server.py
+```
+
+1. Open [http://127.0.0.1:8765](http://127.0.0.1:8765) and confirm **Ready** status in the header.
+2. Under **New review**, select **Inventory demo** and choose **Self-healing**, **Circuit breaker**, or **Clean scan**, then click **Run review**.
+3. Inspect **Findings**, **Scan history**, and **Report**, or click **Export JSON** to download the active report.
+4. To review a local Git repository through the dashboard, launch with `--repo "/absolute/path/to/repository"`, select the repository under **New review**, choose the target source (`Working files`, `Staged files`, or `Latest commit`), grant edit consent, and inspect any resulting working-tree changes with `git diff` prior to committing. (See [USAGE.md](USAGE.md) for the complete operator workflow.)
