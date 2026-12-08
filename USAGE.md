@@ -1,6 +1,71 @@
 # Use the AI exam project on your Mac
 
-Complete [the Mac setup guide](MAC-SETUP.md) once, including the SonarQube token step. Start with steps 1–2 below. For your video, follow [Use the Patchwork dashboard](#use-the-patchwork-dashboard). For a Terminal-only review, skip to [step 3](#3-try-a-repair-on-the-bundled-example).
+Complete [the Mac setup guide](MAC-SETUP.md) once, including the SonarQube token step. For your video, follow the [exam video demonstration](#exam-video-demonstration) below. For everyday reviews, start with [step 1](#1-open-terminal-in-the-exam-project-folder).
+
+## Exam video demonstration
+
+Use this sequence on your MacBook Pro M5 to show the three items in the [exam Definition of Done](A.I.%20Native%20Final%20Exam.pdf). You can finish recording after scene 5.
+
+### Before recording
+
+1. Open this guide locally so you can read it offline. Open Terminal, type `cd` followed by a space, drag the `ai-exam` folder from Finder into Terminal, then press Return.
+2. Run `export REVIEW_ENGINE=podman`. Check `podman machine list`. If the machine is stopped, run `podman machine start`.
+3. Open [Patchwork](http://127.0.0.1:8765). If it already shows **Podman · Ready**, reuse it. If the page cannot connect, run `python3 dashboard/server.py` in a second Terminal window from the same folder. Leave that window open.
+4. Keep the first Terminal window and Patchwork visible. Hide any passwords, tokens and private tabs. Press **Shift–Command–5**, choose **Record Entire Screen**, then click **Record**.
+
+### Scene 1 — Show rootless Podman and disconnect the Mac
+
+Run this command in the first Terminal window. Show the result **true**.
+
+```sh
+podman info --format '{{.Host.Security.Rootless}}'
+```
+
+Open Control Center and turn **Wi-Fi off** on camera. Unplug Ethernet, including any wired dock connection, and disconnect any tethering. Stay offline through scene 5.
+
+### Scene 2 — Start the services offline and verify the local files
+
+Wait for any active review to finish. Run these commands to restart the exam containers while keeping their saved data. Patchwork may briefly show **Unavailable**.
+
+```sh
+sh bin/runtime podman down
+sh bin/runtime podman up
+podman compose -p ai-exam -f infra/compose.yaml ps
+podman port "$(podman compose -p ai-exam -f infra/compose.yaml ps -q postgres)"
+curl -sS http://127.0.0.1:9000/api/system/status
+```
+
+Show PostgreSQL, SonarQube and Ollama running. The services share PostgreSQL’s network namespace, so its port list covers all three. Look for **127.0.0.1** on ports **5432**, **9000** and **11434**. Repeat the `curl` command until the status is **UP**. Show SonarQube version **26.3.0.120487**.
+
+```sh
+ls -lh rules/inventory.yml
+sh bin/runtime podman assets && echo "Ollama model, Semgrep rules and Trivy database available offline"
+sh bin/acceptance podman isolation && echo "Isolation check passed"
+```
+
+Wait for both success messages. The asset check verifies local model files, the Semgrep rules file and the Trivy vulnerability database. The isolation check tests read-only access, local connections and a blocked external connection.
+
+### Scene 3 — Demonstrate a successful repair
+
+1. Switch to Patchwork. Wait for **Podman · Ready**. Click **New review**, select **Inventory demo** and **Self-healing**, then click **Run review**.
+2. Show the progress messages for scanning, Ollama repair, unit tests and the rescan. Wait for a **new timestamped report**. The previous report stays visible while the review runs.
+3. Under **Findings**, expand each row. Explain that Semgrep flagged unsafe SQL construction, Gitleaks caught a dummy secret and SonarQube flagged an unused variable.
+4. Open **Scan history**. Show the three original findings, at least one repair attempt, passing unit tests and a final scan with zero open findings.
+5. Show **Review passed**, quality gate **OK** and exit code **0**. Click **Export JSON** to save the evidence.
+
+### Scene 4 — Demonstrate the three-attempt limit
+
+1. Click **New review**, choose **Inventory demo** and **Circuit breaker**, then click **Run review**. The demo forces a unit test to fail.
+2. Wait for the new report. Show **3 repair attempts**, **Manual review needed** and exit code **1**. This is the expected result for this demo.
+3. Open **Scan history** to show the failed attempts and final scan. Expand a finding to show its file, line number, rule ID and suggested fix. Click **Export JSON**.
+
+If a yellow **Review incomplete** banner appears, check the newest report’s timestamp and the dashboard terminal before claiming success. The selected report could belong to an earlier run.
+
+### Scene 5 — Show a clean submission and finish
+
+1. Run **New review → Inventory demo → Clean scan → Run review**. This also demonstrates acceptance criterion 2.
+2. Show the two new entries in **Review history**. The demo checks staged changes first and working files second. Open each report and show **0 repair attempts**, **0 open findings** and exit code **0**.
+3. Show that Wi-Fi is still off. Press **Control–Command–Esc** to stop recording. You can now reconnect and leave Patchwork and Podman running.
 
 ## 1. Open Terminal in the exam project folder
 
